@@ -118,7 +118,7 @@ async def get_by_telegram_id(tg_user_id: int, db: AsyncSession = Depends(get_db)
 @router.post("/permanent", response_model=ProxyKeyResponse)
 async def create_permanent_key(
     tg_user_id: int,
-    max_ips: int = 1,
+    max_ips: int = 5,
     force_recreate: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
