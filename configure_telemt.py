@@ -25,6 +25,29 @@ def _parse_trusted_cidrs(raw: str) -> list[str]:
     return cidrs
 
 
+def _raise_perm_max_ips(content: str, min_ips: int) -> tuple[str, int]:
+    """Поднимает лимит max_unique_ips для существующих perm_* ключей до min_ips."""
+    lines = content.splitlines(keepends=True)
+    in_section = False
+    updated = 0
+    pattern = re.compile(r"^(perm_[a-f0-9]+\s*=\s*)(\d+)(\s*)$")
+
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_section = stripped == "[access.user_max_unique_ips]"
+            continue
+
+        if in_section:
+            match = pattern.match(line.rstrip("\r\n"))
+            if match and int(match.group(2)) < min_ips:
+                newline = "\n" if line.endswith("\n") else ""
+                lines[idx] = f"{match.group(1)}{min_ips}{match.group(3)}{newline}"
+                updated += 1
+
+    return "".join(lines), updated
+
+
 def configure():
     # 1. Загружаем переменные из .env
     env_vars = {}
@@ -40,6 +63,7 @@ def configure():
     auth_header = env_vars.get("TELEMT_AUTH_HEADER", "")  # По умолчанию пустой
     proxy_protocol = _parse_bool(env_vars.get("PROXY_PROTOCOL", "false"))
     raw_trusted_cidrs = env_vars.get("PROXY_PROTOCOL_TRUSTED_CIDRS", "")
+    perm_max_ips = max(1, int(env_vars.get("PERM_MAX_IPS", "5")))
 
     trusted_cidrs: list[str] = []
     if proxy_protocol:
@@ -98,6 +122,8 @@ def configure():
     if auth_header:
         content = re.sub(r'auth_header = ".*"', f'auth_header = "{auth_header}"', content)
 
+    content, updated_perm_ips = _raise_perm_max_ips(content, perm_max_ips)
+
     with open(config_path, "w") as f:
         f.write(content)
 
@@ -106,6 +132,7 @@ def configure():
     print(f"   - Proxy protocol: {'enabled' if proxy_protocol else 'disabled'}")
     if proxy_protocol:
         print(f"   - Trusted CIDRs: {trusted_cidrs}")
+    print(f"   - Perm keys upgraded to >= {perm_max_ips} IPs: {updated_perm_ips}")
 
     # Перезапуск
     print("\n♻️ Перезапускаю контейнеры...")
