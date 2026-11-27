@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.ruff_cache
+.pytest_cache
+.serena
+__pycache__
+**/__pycache__
+telemt_config
+redis_data
+telemt_keys.db*
