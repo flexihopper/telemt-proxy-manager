@@ -1,8 +1,28 @@
+import ipaddress
 import os
 import re
 import sys
 
 from services.tls_validator import validate_tls_domain
+
+
+def _parse_bool(raw: str) -> bool:
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_trusted_cidrs(raw: str) -> list[str]:
+    cidrs: list[str] = []
+    for item in raw.split(","):
+        cleaned = item.strip().strip('"').strip("'")
+        if not cleaned:
+            continue
+        net = ipaddress.ip_network(cleaned, strict=False)
+        if str(net) in {"0.0.0.0/0", "::/0"}:
+            raise ValueError(
+                "Запрещено указывать 0.0.0.0/0 или ::/0 в PROXY_PROTOCOL_TRUSTED_CIDRS — укажите конкретный IP релея (/32)."
+            )
+        cidrs.append(str(net))
+    return cidrs
 
 
 def configure():
@@ -18,6 +38,22 @@ def configure():
     # Если в .env нет ключей, используем дефолты
     tls_domain = env_vars.get("TLS_DOMAIN", "ozon.ru")
     auth_header = env_vars.get("TELEMT_AUTH_HEADER", "")  # По умолчанию пустой
+    proxy_protocol = _parse_bool(env_vars.get("PROXY_PROTOCOL", "false"))
+    raw_trusted_cidrs = env_vars.get("PROXY_PROTOCOL_TRUSTED_CIDRS", "")
+
+    trusted_cidrs: list[str] = []
+    if proxy_protocol:
+        try:
+            trusted_cidrs = _parse_trusted_cidrs(raw_trusted_cidrs)
+        except ValueError as e:
+            print(f"❌ Ошибка PROXY_PROTOCOL_TRUSTED_CIDRS: {e}")
+            print("⚠️  telemt_config/config.toml не изменён, контейнер не перезапущен.")
+            sys.exit(1)
+
+        if not trusted_cidrs:
+            print("❌ Ошибка: при PROXY_PROTOCOL=true необходимо указать PROXY_PROTOCOL_TRUSTED_CIDRS (например, <MSK_IP>/32).")
+            print("⚠️  telemt_config/config.toml не изменён, контейнер не перезапущен.")
+            sys.exit(1)
 
     print(f"🔎 Проверяю TLS_DOMAIN '{tls_domain}' (DNS + TLS handshake)...")
     validation = validate_tls_domain(tls_domain)
@@ -40,8 +76,23 @@ def configure():
     # Разрешаем доступ со всех IP для API
     content = re.sub(r'whitelist = \["127\.0\.0\.0/8"\]', 'whitelist = ["0.0.0.0/0"]', content)
 
-    # Ставим домен для маскировки (пробуем petrovich или google, если они там есть)
+    # Ставим домен для маскировки
     content = re.sub(r'tls_domain = ".*"', f'tls_domain = "{tls_domain}"', content)
+
+    # Настраиваем PROXY protocol из .env
+    content = re.sub(
+        r"proxy_protocol = (?:true|false)",
+        f"proxy_protocol = {'true' if proxy_protocol else 'false'}",
+        content,
+    )
+    if proxy_protocol:
+        formatted_cidrs = ", ".join(f'"{cidr}"' for cidr in trusted_cidrs)
+        content = re.sub(
+            r"proxy_protocol_trusted_cidrs = \[.*?\]",
+            f"proxy_protocol_trusted_cidrs = [{formatted_cidrs}]",
+            content,
+            flags=re.DOTALL,
+        )
 
     # Если в конфиге вообще нет auth_header или он пустой, а в .env есть - можем прописать (но пока оставляем по желанию)
     if auth_header:
@@ -52,6 +103,9 @@ def configure():
 
     print("✅ Готово! Параметры из .env применены.")
     print(f"   - Domain: {tls_domain}")
+    print(f"   - Proxy protocol: {'enabled' if proxy_protocol else 'disabled'}")
+    if proxy_protocol:
+        print(f"   - Trusted CIDRs: {trusted_cidrs}")
 
     # Перезапуск
     print("\n♻️ Перезапускаю контейнеры...")
