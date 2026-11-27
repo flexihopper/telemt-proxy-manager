@@ -1,13 +1,17 @@
+import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from api.keys import router as keys_router
 from config import settings
 from services.scheduler import scheduler, start_scheduler
+from services.telemt_client import telemt_client
+from services.tls_validator import validate_tls_domain
 
 
 # Настройка логирования Loguru
@@ -47,6 +51,11 @@ logger.add(
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up TeleMT API Service...")
+    tls_result = await asyncio.to_thread(validate_tls_domain, settings.TLS_DOMAIN)
+    if not tls_result.valid:
+        logger.critical(f"TLS_DOMAIN '{settings.TLS_DOMAIN}' validation failed: {tls_result.error}")
+    else:
+        logger.info(f"TLS_DOMAIN '{settings.TLS_DOMAIN}' passed DNS and TLS handshake validation")
     start_scheduler()
     yield
     # Shutdown
@@ -71,4 +80,27 @@ app.include_router(keys_router)
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "debug": settings.DEBUG}
+    (telemt_ok, telemt_error), tls_result = await asyncio.gather(
+        telemt_client.check_health(),
+        asyncio.to_thread(validate_tls_domain, settings.TLS_DOMAIN),
+    )
+    healthy = telemt_ok and tls_result.valid
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status": "ok" if healthy else "degraded",
+            "debug": settings.DEBUG,
+            "checks": {
+                "telemt_api": {
+                    "ok": telemt_ok,
+                    "url": settings.TELEMT_API_URL,
+                    "error": telemt_error,
+                },
+                "tls_domain": {
+                    "ok": tls_result.valid,
+                    "domain": settings.TLS_DOMAIN,
+                    "error": tls_result.error,
+                },
+            },
+        },
+    )

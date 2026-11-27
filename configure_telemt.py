@@ -1,5 +1,8 @@
 import os
 import re
+import sys
+
+from services.tls_validator import validate_tls_domain
 
 
 def configure():
@@ -15,6 +18,13 @@ def configure():
     # Если в .env нет ключей, используем дефолты
     tls_domain = env_vars.get("TLS_DOMAIN", "ozon.ru")
     auth_header = env_vars.get("TELEMT_AUTH_HEADER", "")  # По умолчанию пустой
+
+    print(f"🔎 Проверяю TLS_DOMAIN '{tls_domain}' (DNS + TLS handshake)...")
+    validation = validate_tls_domain(tls_domain)
+    if not validation.valid:
+        print(f"❌ Ошибка проверки TLS_DOMAIN '{tls_domain}': {validation.error}")
+        print("⚠️  telemt_config/config.toml не изменён, контейнер не перезапущен.")
+        sys.exit(1)
 
     config_path = "telemt_config/config.toml"
     if not os.path.exists(config_path):

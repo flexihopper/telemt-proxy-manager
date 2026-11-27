@@ -80,5 +80,16 @@ class TeleMTClient:
                 logger.error(f"Failed to fetch users from TeleMT: {e}")
                 return []
 
+    async def check_health(self) -> tuple[bool, Optional[str]]:
+        url = f"{self.base_url}/users"
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.get(url, headers=self.headers, timeout=5.0)
+                if response.status_code < 400:
+                    return True, None
+                return False, f"TeleMT API returned HTTP {response.status_code}"
+            except Exception as exc:
+                return False, f"TeleMT API unreachable: {exc}"
+
 
 telemt_client = TeleMTClient()

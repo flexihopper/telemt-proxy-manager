@@ -100,10 +100,42 @@ async def create_guest_key(db: AsyncSession = Depends(get_db)):
     return res
 
 
+@router.get("/telegram/{tg_user_id}", response_model=ProxyKeyResponse)
+async def get_by_telegram_id(tg_user_id: int, db: AsyncSession = Depends(get_db)):
+    """Возвращает существующий ключ по Telegram ID без пересоздания secret."""
+    query = select(ProxyKey).where(ProxyKey.tg_user_id == tg_user_id)
+    result = await db.execute(query)
+    key = result.scalar_one_or_none()
+
+    if not key:
+        raise HTTPException(status_code=404, detail="Key for this user not found")
+
+    res = ProxyKeyResponse.model_validate(key)
+    res.proxy_url = generate_proxy_url(key.username, key.secret)
+    return res
+
+
 @router.post("/permanent", response_model=ProxyKeyResponse)
-async def create_permanent_key(tg_user_id: int, max_ips: int = 1, db: AsyncSession = Depends(get_db)):
-    """Создает постоянный ключ для Telegram ID."""
-    logger.info(f"Creating permanent key for user {tg_user_id} with max_ips={max_ips}...")
+async def create_permanent_key(
+    tg_user_id: int,
+    max_ips: int = 1,
+    force_recreate: bool = False,
+    db: AsyncSession = Depends(get_db),
+):
+    """Создает постоянный ключ для Telegram ID (или возвращает существующий при force_recreate=False)."""
+    if not force_recreate:
+        existing_query = select(ProxyKey).where(ProxyKey.tg_user_id == tg_user_id)
+        result = await db.execute(existing_query)
+        existing_key = result.scalar_one_or_none()
+        if existing_key:
+            logger.info(f"Returning existing permanent key for user {tg_user_id} ({existing_key.username})")
+            res = ProxyKeyResponse.model_validate(existing_key)
+            res.proxy_url = generate_proxy_url(existing_key.username, existing_key.secret)
+            return res
+
+    logger.info(
+        f"Creating permanent key for user {tg_user_id} with max_ips={max_ips} (force_recreate={force_recreate})..."
+    )
     key = await _create_key_internal(
         db, tg_user_id=tg_user_id, expires_at=None, username_prefix="perm", max_unique_ips=max_ips
     )

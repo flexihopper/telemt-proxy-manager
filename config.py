@@ -1,5 +1,9 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from services.tls_validator import validate_tls_domain
+
+__all__ = ["Settings", "settings", "generate_proxy_url", "validate_tls_domain"]
+
 
 class Settings(BaseSettings):
     DEBUG: bool = True
@@ -9,7 +13,7 @@ class Settings(BaseSettings):
 
     PROXY_HOST: str = "YOUR_PROXY_HOST"
     PROXY_PORT: int = 443
-    TLS_DOMAIN: str = "google.com"
+    TLS_DOMAIN: str = "ozon.ru"
 
     MANAGEMENT_API_KEY: str = "change_me_in_env"
 
