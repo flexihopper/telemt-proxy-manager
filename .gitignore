@@ -47,3 +47,6 @@ redis_data/
 
 # Serena
 .serena/
+
+# Agents
+.agents/

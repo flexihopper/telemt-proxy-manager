@@ -75,7 +75,9 @@ def configure():
             sys.exit(1)
 
         if not trusted_cidrs:
-            print("❌ Ошибка: при PROXY_PROTOCOL=true необходимо указать PROXY_PROTOCOL_TRUSTED_CIDRS (например, <MSK_IP>/32).")
+            print(
+                "❌ Ошибка: при PROXY_PROTOCOL=true необходимо указать PROXY_PROTOCOL_TRUSTED_CIDRS (например, <MSK_IP>/32)."
+            )
             print("⚠️  telemt_config/config.toml не изменён, контейнер не перезапущен.")
             sys.exit(1)
 
